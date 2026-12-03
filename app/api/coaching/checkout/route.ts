@@ -1,3 +1,4 @@
+import { validateCoachingFields, normalizeNZPhone } from "@/lib/coachingValidation";
 import { NextResponse } from "next/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { getStripe } from "@/lib/stripe";
@@ -6,9 +7,12 @@ import { COACHING_TYPE, COACHING_AMOUNT, coachingRecord } from "@/lib/coachingPa
 export async function POST(req: Request) {
   try {
     if (req.headers.get("origin") !== new URL(req.url).origin) return NextResponse.json({error:"Invalid request origin"},{status:403});
-    const body = await req.json();
-    const fields = ["player", "email", "phone", "group", "method", "id"];
-    if (fields.some(k => typeof body[k] !== "string" || !body[k].trim() || body[k].length > 200) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) || !["Beginner", "Junior", "Intermediate"].includes(body.group) || !["stripe","bank_transfer"].includes(body.method) || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.id)) return NextResponse.json({error:"Enter the player name, valid email, phone and coaching group."},{status:400});
+    const input = await req.json();
+    if (!input || typeof input !== "object" || Array.isArray(input)) return NextResponse.json({error:"Invalid registration."},{status:400});
+    const validated = validateCoachingFields(input);
+    if (Object.keys(validated.errors).length) return NextResponse.json({error:"Please correct the highlighted fields.",fields:validated.errors},{status:400});
+    const body = {...input,...validated.values};
+    if (typeof body.id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.id)) return NextResponse.json({error:"Reload the page and try again."},{status:400});
     const s = createSupabaseServiceClient();
     let account: any = null;
     if (body.method === "stripe") assertPaymentReady();
@@ -29,7 +33,7 @@ export async function POST(req: Request) {
       if (prior.error) throw prior.error;
       row = prior.data;
       const b = coachingRecord(row);
-      if (row.email !== body.email.trim().toLowerCase() || row.full_name !== body.player.trim() || row.phone !== body.phone.trim() || b.group !== body.group || b.method !== body.method) return NextResponse.json({error:"This registration already exists with different details. Reload to start a new registration."},{status:409});
+      if (row.email !== body.email.trim().toLowerCase() || row.full_name !== body.player.trim() || (normalizeNZPhone(row.phone) || row.phone) !== body.phone.trim() || b.group !== body.group || b.method !== body.method) return NextResponse.json({error:"This registration already exists with different details. Reload to start a new registration."},{status:409});
       if (b.status === "paid") return NextResponse.json({error:"This package is already paid. Please do not pay again."},{status:409});
     } else if (saved.error) throw saved.error;
     const booking = coachingRecord(row);

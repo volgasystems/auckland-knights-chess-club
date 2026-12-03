@@ -14,6 +14,7 @@
     "@swc/helpers": "latest",
     "date-fns": "latest",
     "exceljs": "^4.4.0",
+    "libphonenumber-js": "^1.13.18",
     "lucide-react": "latest",
     "next": "latest",
     "nodemailer": "latest",
