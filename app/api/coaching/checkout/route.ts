@@ -33,6 +33,7 @@ export async function POST(req: Request) {
       if (prior.error) throw prior.error;
       row = prior.data;
       const b = coachingRecord(row);
+      if (b.deleted_at || b.withdrawn_at) return NextResponse.json({error:"This registration is no longer active. Contact the club before paying."},{status:409});
       if (row.email !== body.email.trim().toLowerCase() || row.full_name !== body.player.trim() || (normalizeNZPhone(row.phone) || row.phone) !== body.phone.trim() || b.group !== body.group || b.method !== body.method) return NextResponse.json({error:"This registration already exists with different details. Reload to start a new registration."},{status:409});
       if (b.status === "paid") return NextResponse.json({error:"This package is already paid. Please do not pay again."},{status:409});
     } else if (saved.error) throw saved.error;

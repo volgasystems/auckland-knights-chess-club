@@ -10,7 +10,7 @@ export default async function CoachingAdmin(){
   const {data}=await s.from("coaches").select("*").order("display_order",{ascending:true});
   const {data:topics}=await s.from("coaching_topics").select("*").order("topic_date",{ascending:false});
   const payments = await s.from("contact_enquiries").select("*").eq("enquiry_type",COACHING_TYPE).order("created_at",{ascending:false});
-  const bookings = (payments.data || []).flatMap(row => { try { return [{...row,booking:coachingRecord(row)}]; } catch { return []; } });
+  const bookings = (payments.data || []).flatMap(row => { try { const booking=coachingRecord(row); return booking.deleted_at ? [] : [{...row,booking}]; } catch { return []; } });
   const emailIds = bookings.flatMap(row => [coachingEmailId(row.id,"payer"),coachingEmailId(row.id,"club")]);
   const logs = emailIds.length ? await s.from("email_delivery_logs").select("id,status").in("id",emailIds) : {data:[],error:null};
   const deliveries = new Map((logs.data || []).map(log => [log.id,log.status]));
