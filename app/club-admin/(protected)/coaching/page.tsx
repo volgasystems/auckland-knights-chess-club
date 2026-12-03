@@ -1,12 +1,16 @@
+import CoachingPayments from "@/components/admin/CoachingPayments";
+import { COACHING_TYPE, coachingRecord } from "@/lib/coachingPayment";
 import { requireAdmin } from "@/lib/auth";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import CrudManager from "@/components/admin/CrudManager";
 export default async function CoachingAdmin(){
-  await requireAdmin("coaching");
+  const admin = await requireAdmin("coaching");
   const s=createSupabaseServiceClient();
   const {data}=await s.from("coaches").select("*").order("display_order",{ascending:true});
   const {data:topics}=await s.from("coaching_topics").select("*").order("topic_date",{ascending:false});
-  return <div className="space-y-10"><CrudManager table="coaches" title="Manage Coaches" rows={data||[]} fields={[
+  const payments = await s.from("contact_enquiries").select("*").eq("enquiry_type",COACHING_TYPE).order("created_at",{ascending:false});
+  const bookings = (payments.data || []).flatMap(row => { try { return [{...row,booking:coachingRecord(row)}]; } catch { return []; } });
+  return <div className="space-y-10">{payments.error ? <p role="alert">Coaching payments could not be loaded. Refresh to try again.</p> : <CoachingPayments rows={bookings} canConfirm={["admin","super_admin"].includes(admin.profile.role)} />}<CrudManager table="coaches" title="Manage Coaches" rows={data||[]} fields={[
     {name:'name',label:'Coach name',required:true},
     {name:'title',label:'Title / qualification'},
     {name:'bio',label:'Bio',type: "richtext"},
