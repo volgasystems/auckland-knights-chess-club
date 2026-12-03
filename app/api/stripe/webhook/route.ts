@@ -27,7 +27,10 @@ export async function POST(req: Request) {
     const successful = ["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type);
     if (successful && session.payment_status === "paid") {
       if (paymentConfiguration().production && !session.livemode) throw new Error("Test payment received in production");
-      if (type === "coaching") await confirmCoachingPayment(s, session);
+      if (type === "coaching") {
+        const result = await confirmCoachingPayment(s, session);
+        if (result.email_status !== "sent") throw new Error("Coaching payment emails pending; retry delivery");
+      }
       if (type === "tournament_registration") {
         const result = await confirmTournamentPayment(s, session);
         if (result.email_status !== "sent") throw new Error("Confirmation email pending; retry delivery");

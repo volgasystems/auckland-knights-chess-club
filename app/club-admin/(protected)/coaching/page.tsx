@@ -1,3 +1,4 @@
+import { coachingEmailId } from "@/lib/coachingNotification";
 import CoachingPayments from "@/components/admin/CoachingPayments";
 import { COACHING_TYPE, coachingRecord } from "@/lib/coachingPayment";
 import { requireAdmin } from "@/lib/auth";
@@ -10,7 +11,11 @@ export default async function CoachingAdmin(){
   const {data:topics}=await s.from("coaching_topics").select("*").order("topic_date",{ascending:false});
   const payments = await s.from("contact_enquiries").select("*").eq("enquiry_type",COACHING_TYPE).order("created_at",{ascending:false});
   const bookings = (payments.data || []).flatMap(row => { try { return [{...row,booking:coachingRecord(row)}]; } catch { return []; } });
-  return <div className="space-y-10">{payments.error ? <p role="alert">Coaching payments could not be loaded. Refresh to try again.</p> : <CoachingPayments rows={bookings} canConfirm={["admin","super_admin"].includes(admin.profile.role)} />}<CrudManager table="coaches" title="Manage Coaches" rows={data||[]} fields={[
+  const emailIds = bookings.flatMap(row => [coachingEmailId(row.id,"payer"),coachingEmailId(row.id,"club")]);
+  const logs = emailIds.length ? await s.from("email_delivery_logs").select("id,status").in("id",emailIds) : {data:[],error:null};
+  const deliveries = new Map((logs.data || []).map(log => [log.id,log.status]));
+  const rows = bookings.map(row => ({...row,emails:{payer:deliveries.get(coachingEmailId(row.id,"payer")) || "pending",club:deliveries.get(coachingEmailId(row.id,"club")) || "pending"}}));
+  return <div className="space-y-10">{payments.error ? <p role="alert">Coaching payments could not be loaded. Refresh to try again.</p> : <CoachingPayments rows={rows} canConfirm={["admin","super_admin"].includes(admin.profile.role)} />}<CrudManager table="coaches" title="Manage Coaches" rows={data||[]} fields={[
     {name:'name',label:'Coach name',required:true},
     {name:'title',label:'Title / qualification'},
     {name:'bio',label:'Bio',type: "richtext"},
