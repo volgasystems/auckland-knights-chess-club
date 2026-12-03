@@ -20,8 +20,8 @@ export async function POST(req: Request) {
       account = coaching.length === 1 ? coaching[0] : coaching.length === 0 && defaults.length === 1 ? defaults[0] : rows.length === 1 ? rows[0] : null;
       if (!account?.account_number || !(account.name || account.account_name)) return NextResponse.json({error:"Please contact akcc.nzchess@gmail.com for the coaching bank account, or choose card payment."},{status:503});
     }
-    const reference = `C${body.id.replace(/-/g, "").slice(0,11).toUpperCase()}`;
-    const details = {version:1, sessions:10, amount_cents:COACHING_AMOUNT, group:body.group, method:body.method, status:"pending_payment", reference, bank:account ? {name:account.name || account.account_name, account_number:account.account_number} : null};
+    const reference = body.player.trim();
+    const details = {version:1, sessions:10, amount_cents:COACHING_AMOUNT, group:body.group, method:body.method, status:"pending_payment", reference, particulars:body.group, bank:account ? {name:account.name || account.account_name, account_number:account.account_number} : null};
     const saved = await s.from("contact_enquiries").insert({id:body.id, full_name:body.player.trim(), email:body.email.trim().toLowerCase(), phone:body.phone.trim(), enquiry_type:COACHING_TYPE, subject:`10 coaching sessions — ${body.group} — NZ$50`, message:JSON.stringify(details)}).select("*").single();
     let row = saved.data;
     if (saved.error?.code === "23505") {
@@ -33,7 +33,14 @@ export async function POST(req: Request) {
       if (b.status === "paid") return NextResponse.json({error:"This package is already paid. Please do not pay again."},{status:409});
     } else if (saved.error) throw saved.error;
     const booking = coachingRecord(row);
-    if (booking.method === "bank_transfer") return NextResponse.json({bank:booking.bank, reference:booking.reference, amount:"NZ$50.00"});
+    if (booking.method === "bank_transfer") {
+      const updatedBooking = {...booking, reference:row.full_name, particulars:booking.group, ...(booking.reference !== row.full_name ? {previous_reference:booking.reference} : {})};
+      if (booking.reference !== row.full_name || !booking.particulars) {
+        const update = await s.from("contact_enquiries").update({message:JSON.stringify(updatedBooking)}).eq("id",row.id).eq("message",row.message);
+        if (update.error) throw update.error;
+      }
+      return NextResponse.json({bank:booking.bank, reference:row.full_name, particulars:booking.group, amount:"NZ$50.00"});
+    }
     const stripe = getStripe(), site = paymentConfiguration().siteUrl;
     const session = await stripe.checkout.sessions.create({mode:"payment", customer_email:row.email, payment_method_types:["card"], line_items:[{quantity:1, price_data:{currency:"nzd",unit_amount:COACHING_AMOUNT, product_data:{name:"AKCC Coaching — 10 sessions",description:`Player: ${row.full_name} · ${booking.group}`}}}], metadata:{type:"coaching",coaching_id:row.id},payment_intent_data:{receipt_email:row.email},success_url:`${site}/coaching/payment?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${site}/coaching?payment=cancelled#coaching-payment`},{idempotencyKey:`coaching-${row.id}`});
     if (!session.url) throw new Error("Missing checkout URL");
